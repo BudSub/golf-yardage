@@ -29,6 +29,8 @@ let started = false;     // hole chosen from GPS or by hand
 let visited = false;
 let suggest = null;
 let target = null;       // lay-up number picked by hand, null = app chooses
+let teeSetAt = null;     // where you were when you chose Tee or Fairway by hand
+let pocket = false;      // big black glance screen
 let teeOverride = null;  // null = work it out from GPS
 
 /* ---------- course ---------- */
@@ -49,27 +51,28 @@ let watch = null;
 function startGps() {
   if (!navigator.geolocation) { gpsError = 'This browser has no GPS access.'; return render(); }
   if (watch !== null) navigator.geolocation.clearWatch(watch);
-  watch = navigator.geolocation.watchPosition(
-    (r) => {
-      gpsError = '';
-      fix = { p: [r.coords.latitude, r.coords.longitude], accuracy: r.coords.accuracy * 1.09361, time: Date.now() };
-      if (atCourse() && fix.accuracy < 40) {
-        const hs = holes();
-        if (!started) { state.hole = g.nearestHole(fix.p, hs) ?? state.hole; started = true; }
-        const t = g.trackHole(fix.p, hs, state.hole, visited);
-        if (t.hole !== state.hole) { state.hole = t.hole; teeOverride = null; target = null; save(); }
-        visited = t.visited; suggest = t.suggest;
-      }
-      if (tab === 'play') render();
-    },
-    (e) => {
-      gpsError = e.code === 1
-        ? 'Location is off for this app. Turn it on in iPhone Settings, Privacy & Security, Location Services, then tap Retry.'
-        : 'No GPS signal yet.';
-      if (tab === 'play') render();
-    },
-    { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 }
-  );
+  watch = navigator.geolocation.watchPosition(onFix, onGpsError, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+}
+function onFix(r) {
+  gpsError = '';
+  fix = { p: [r.coords.latitude, r.coords.longitude], accuracy: r.coords.accuracy * 1.09361, time: Date.now() };
+  // A Tee/Fairway choice made by hand only holds for that shot.
+  if (teeOverride !== null && teeSetAt && g.yards(fix.p, teeSetAt) > 40) teeOverride = null;
+  if (atCourse() && fix.accuracy < 40) {
+    const hs = holes();
+    if (!started) { state.hole = g.nearestHole(fix.p, hs) ?? state.hole; started = true; }
+    const t = g.trackHole(fix.p, hs, state.hole, visited);
+    if (t.hole !== state.hole) { state.hole = t.hole; teeOverride = null; target = null; save(); }
+    visited = t.visited; suggest = t.suggest;
+  }
+  if (tab === 'play') render();
+}
+function onGpsError(e) {
+  if (e.code !== 1 && fix && !stale()) return; // a brief gap, the last position is still good
+  gpsError = e.code === 1
+    ? 'Location is off for this app. Turn it on in iPhone Settings, Privacy & Security, Location Services, then tap Retry.'
+    : 'No GPS yet. Stand in the open. With no phone signal the first fix can take a minute or so.';
+  if (tab === 'play') render();
 }
 const stale = () => fix && Date.now() - fix.time > 20000;
 const atCourse = () => fix && holes().some((h) => g.offLine(fix.p, h) < 600);
@@ -144,7 +147,8 @@ function stepper(id, value, label) {
   return `<div class="step" role="group" aria-label="${label}"><button data-step="${id}" data-by="-1" aria-label="Less">−</button><output>${value ?? '–'}</output><button data-step="${id}" data-by="1" aria-label="More">+</button></div>`;
 }
 
-function renderPlay() {
+/** Everything the Play screen and pocket view need to know right now. */
+function situation() {
   const hs = holes(), h = hs[state.hole] || hs[0];
   const live = atCourse();
   const from = live ? fix.p : g.teeOf(h);
@@ -159,7 +163,11 @@ function renderPlay() {
   const lay = state.competition || !from || green?.onGreen ? null
     : plan.planShot({ p: from, h, clubs: state.bag, favs, tee, driverYards: drvYards, goLimit: state.goLimit, wind: state.wind, windPct: state.windPct, target });
   const usesDriver = lay ? lay.options.some((o) => o.driver) : s?.driver;
+  return { hs, h, live, from, green, tee, drvYards, s, club, note, favs, lay, usesDriver };
+}
 
+function renderPlay() {
+  const { hs, h, live, from, green, tee, drvYards, s, club, note, favs, lay, usesDriver } = situation();
   let status;
   if (gpsError) status = `<span class="warn">${esc(gpsError)}</span> <button data-act="gps">Retry</button>`;
   else if (!fix) status = 'Finding you…';
@@ -180,6 +188,7 @@ function renderPlay() {
       <button class="hole-nav" data-act="next" aria-label="Next hole">›</button>
     </div>
     <div class="status soft" role="status">${status}</div>
+    <button style="width:100%" data-act="pocket">Pocket view</button>
     ${live && suggest !== null ? `<button class="main" style="width:100%" data-act="switch">Looks like you’re on hole ${hs[suggest].n}. Switch?</button>` : ''}
     ${saveFailed ? '<p class="warn">Your phone is not saving scores. Check private browsing is off.</p>' : ''}
     ${green
@@ -207,6 +216,7 @@ $('#play').addEventListener('click', (e) => {
   if (d.act === 'prev') return goTo(state.hole - 1);
   if (d.act === 'next') return goTo(state.hole + 1);
   if (d.act === 'switch') return goTo(suggest);
+  if (d.act === 'pocket') { pocket = true; keepAwake(); return render(); }
   if (d.act === 'gps') { gpsError = ''; startGps(); }
   if (d.act === 'log' && fix) state.pending = { yards: Math.round(g.greenYards(fix.p, h).middle) };
   if ('result' in d) {
@@ -216,7 +226,7 @@ $('#play').addEventListener('click', (e) => {
   if ('target' in d) target = d.target ? Number(d.target) : null;
   if (d.wind) state.wind.dir = d.wind;
   if (d.strength) state.wind.strength = d.strength;
-  if (d.tee) teeOverride = d.tee === '1';
+  if (d.tee) { teeOverride = d.tee === '1'; teeSetAt = fix?.p || null; }
   if (d.step) {
     const by = Number(d.by);
     if (d.step === 'driver') {
@@ -232,6 +242,39 @@ $('#play').addEventListener('click', (e) => {
   }
   save(); render();
 });
+
+/* ---------- pocket view ---------- */
+function renderPocket() {
+  const { hs, h, live, green, s, club, lay } = situation();
+  let warn = '';
+  if (gpsError) warn = 'GPS problem. Exit to fix it.';
+  else if (!fix) warn = 'Finding you…';
+  else if (stale()) warn = 'Yardage may be old';
+  else if (!live) warn = 'Not at the course. From the tee.';
+  else if (fix.accuracy > 25) warn = `Weak GPS, within ${n0(fix.accuracy)} yards`;
+  else if (suggest !== null) warn = `On hole ${hs[suggest].n}? Exit to switch.`;
+  const o = lay?.options[0];
+  let head = '', sub = '';
+  if (o) { head = lay.reached ? `Leave ${o.favourite}` : 'Move it up'; sub = `${o.club}, ${n0(o.goes)}`; }
+  else if (green?.onGreen) head = 'On the green';
+  else if (s) { head = club; sub = Math.abs(s.plays - green.middle) >= 1 ? `Plays ${n0(s.plays)}` : ''; }
+  $('#pocket-info').innerHTML = `
+    <div class="p-hole">Hole ${h.n}${h.par ? ` <span>Par ${h.par}</span>` : ''}</div>
+    <div class="p-warn" role="status">${esc(warn)}</div>
+    <div class="p-mid">${green ? n0(green.middle) : '–'}</div>
+    <div class="p-ends"><span>Front <b>${n0(green?.front)}</b></span><span>Back <b>${n0(green?.back)}</b></span></div>
+    <div class="p-head">${esc(head)}</div><div class="p-sub">${esc(sub)}</div>`;
+}
+// Only a full press and hold on the button leaves, so a brush against your pocket does nothing.
+const HOLD = 1200;
+let holding = null;
+const exit = $('#pocket-exit');
+const stopHold = () => { clearTimeout(holding); holding = null; exit.classList.remove('holding'); };
+const leavePocket = () => { stopHold(); pocket = false; render(); };
+exit.addEventListener('pointerdown', () => { stopHold(); exit.classList.add('holding'); holding = setTimeout(leavePocket, HOLD); });
+for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) exit.addEventListener(ev, stopHold);
+exit.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.repeat) leavePocket(); });
+$('#pocket').addEventListener('contextmenu', (e) => e.preventDefault());
 
 /* ---------- card ---------- */
 const renderCard = () => { $('#card').innerHTML = cardHtml(); };
@@ -427,12 +470,21 @@ $('#setup').addEventListener('click', (e) => {
 
 /* ---------- shell ---------- */
 function render() {
+  $('#pocket').hidden = !pocket;
+  $('main').inert = $('nav').inert = pocket;
+  $('meta[name=theme-color]').content = pocket ? '#000000' : '#f5f6f1';
+  if (pocket) return renderPocket();
   for (const s of ['play', 'card', 'bag', 'setup']) $(`#${s}`).hidden = s !== tab;
   document.querySelectorAll('nav button').forEach((b) => (b.dataset.tab === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
   ({ play: renderPlay, card: renderCard, bag: renderBag, setup: renderSetup })[tab]();
 }
 $('nav').addEventListener('click', (e) => { if (e.target.dataset.tab) { tab = e.target.dataset.tab; render(); scrollTo(0, 0); } });
-setInterval(() => { if (tab === 'play' && stale()) render(); }, 5000);
+setInterval(() => {
+  // Phones can go quiet when you stand still, so ask again rather than let the yardage look old.
+  if (fix && document.visibilityState === 'visible' && Date.now() - fix.time > 10000)
+    navigator.geolocation.getCurrentPosition(onFix, () => {}, { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
+  if (tab === 'play' && stale()) render();
+}, 5000);
 
 try {
   const c = await (await fetch('courses/crosland-heath.json')).json();

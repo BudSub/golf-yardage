@@ -1,6 +1,6 @@
 // Keeps the app working with no signal. Change VERSION whenever any file changes,
 // otherwise phones keep the old copy.
-const VERSION = 'golf-gps-3';
+const VERSION = 'golf-gps-4';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'golf.js', 'plan.js', 'bag.js', 'manifest.json', 'icon-180.png', 'icon-512.png',
   'courses/crosland-heath.json', 'vendor/leaflet.js', 'vendor/leaflet.css'];
 self.addEventListener('install', (e) => e.waitUntil(
