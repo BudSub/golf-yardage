@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Golf GPS</title>
+<meta name="theme-color" content="#f5f6f1">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Golf GPS">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <section id="play"></section>
+  <section id="card" hidden></section>
+  <section id="bag" hidden></section>
+  <section id="setup" hidden>
+    <h1>Course setup</h1>
+    <div id="setup-top"></div>
+    <div id="map"></div>
+    <div id="setup-bottom"></div>
+  </section>
+</main>
+<nav aria-label="Screens">
+  <button data-tab="play">Play</button>
+  <button data-tab="card">Card</button>
+  <button data-tab="bag">Bag</button>
+  <button data-tab="setup">Course</button>
+</nav>
+<script src="vendor/leaflet.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
