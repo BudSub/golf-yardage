@@ -109,3 +109,10 @@ test('tee detection: true on the tee, false in the fairway', () => {
     assert.ok(!g.onTee([0, 1].map((a) => t[a] + (m[a] - t[a]) / 2), h));
   }
 });
+
+test('Crosland Heath card: par 36 out, 71 total, each stroke index used once', () => {
+  const sum = (hs) => hs.reduce((a, h) => a + h.par, 0);
+  assert.equal(sum(course.holes.slice(0, 9)), 36);
+  assert.equal(sum(course.holes), 71);
+  assert.deepEqual(course.holes.map((h) => h.si).sort((a, b) => a - b), Array.from({ length: 18 }, (_, i) => i + 1));
+});
